@@ -76,7 +76,7 @@ export class BajieAnimator extends Component {
     const sprite = body.addComponent(Sprite);
     sprite.sizeMode = Sprite.SizeMode.CUSTOM;
     this.animation = body.addComponent(Animation);
-    void this.loadClips(sprite);
+    void this.loadClips(sprite).catch((error: unknown) => console.warn('[BajieAnimator] Animation art unavailable.', error));
   }
 
   public playState(state: BajieAnimationState, force = false): void {
@@ -154,6 +154,7 @@ export class BajieAnimator extends Component {
           this.loadFrame(`characters/bajie/${state}/bajie_${state}_${index < 9 ? '0' : ''}${index + 1}/spriteFrame`),
         ),
       );
+      if (!this.isValid || !sprite.isValid) return;
       const clip = AnimationClip.createWithSpriteFrames(frames, FPS[state]);
       clip.name = `bajie_${state}`;
       clip.wrapMode = state === 'fly_up' || state === 'hit' || state === 'dead'

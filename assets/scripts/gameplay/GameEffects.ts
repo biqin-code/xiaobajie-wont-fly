@@ -71,7 +71,6 @@ export class GameEffects extends Component {
       this.sparkleNode.getComponent(UIOpacity)!.opacity = 255;
       this.sparkleNode.active = true;
     }
-    this.startFlash(0.065);
   }
 
   public setWind(active: boolean, position?: Readonly<Vec3>): void {
@@ -130,17 +129,19 @@ export class GameEffects extends Component {
   private loadAssets(): void {
     const hitPaths = Array.from({ length: 6 }, (_, i) =>
       `effects/hit_cloud/hit_cloud_${i < 9 ? '0' : ''}${i + 1}/spriteFrame`);
-    Promise.all(hitPaths.map((path) => this.loadFrame(path))).then((frames) => { this.hitFrames = frames; });
+    Promise.all(hitPaths.map((path) => this.loadFrame(path)))
+      .then((frames) => { if (this.isValid) this.hitFrames = frames; })
+      .catch((error: unknown) => console.warn('[GameEffects] Hit art unavailable.', error));
     this.loadFrame('effects/score_sparkle/spriteFrame').then((frame) => {
-      if (this.sparkleNode) this.sparkleNode.getComponent(Sprite)!.spriteFrame = frame;
-    });
+      if (this.sparkleNode?.isValid) this.sparkleNode.getComponent(Sprite)!.spriteFrame = frame;
+    }).catch((error: unknown) => console.warn('[GameEffects] Score art unavailable.', error));
     this.loadFrame('effects/wind_lines/spriteFrame').then((frame) => {
-      if (this.windNode) {
+      if (this.windNode?.isValid) {
         const sprite = this.windNode.getComponent(Sprite)!;
         sprite.spriteFrame = frame;
         sprite.color = new Color(255, 255, 255, 155);
       }
-    });
+    }).catch((error: unknown) => console.warn('[GameEffects] Wind art unavailable.', error));
   }
 
   private loadFrame(path: string): Promise<SpriteFrame> {

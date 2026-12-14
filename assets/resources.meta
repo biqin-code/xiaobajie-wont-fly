@@ -7,7 +7,7 @@
   "subMetas": {},
   "userData": {
     "isBundle": true,
-    "bundleConfigID": "default",
+    "bundleConfigID": "resources-subpackage",
     "bundleName": "resources",
     "priority": 8
   }

@@ -6,6 +6,11 @@ export class FlightInput {
   private mouseHeld = false;
   private flapPending = false;
   private attached = false;
+  private inputGuard: ((point: Readonly<{ x: number; y: number }>) => boolean) | null = null;
+
+  public setInputGuard(guard: (point: Readonly<{ x: number; y: number }>) => boolean): void {
+    this.inputGuard = guard;
+  }
 
   public consumeFlapPressed(): boolean {
     if (!this.flapPending) return false;
@@ -45,6 +50,7 @@ export class FlightInput {
   }
 
   private onTouchStart(event: EventTouch): void {
+    if (this.inputGuard && !this.inputGuard(event.getUILocation())) return;
     const touchId = event.getID();
     if (touchId === null || this.activeTouches.has(touchId)) return;
     this.activeTouches.add(touchId);
@@ -57,6 +63,7 @@ export class FlightInput {
   }
 
   private onMouseDown(event: EventMouse): void {
+    if (this.inputGuard && !this.inputGuard(event.getUILocation())) return;
     if (event.getButton() !== EventMouse.BUTTON_LEFT || this.mouseHeld) return;
     this.mouseHeld = true;
     this.flapPending = true;

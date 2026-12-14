@@ -394,7 +394,11 @@
       }
     ],
     "_active": true,
-    "_components": [],
+    "_components": [
+      {
+        "__id__": 18
+      }
+    ],
     "_prefab": null,
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -501,5 +505,16 @@
       "z": 0
     },
     "_id": "BootNode0000000017"
+  },
+  {
+    "__type__": "a1b2cPU5fZHiYq83vASNFZ4",
+    "_name": "",
+    "_objFlags": 0,
+    "node": {
+      "__id__": 15
+    },
+    "_enabled": true,
+    "__prefab": null,
+    "_id": "BootLoaderComponent01"
   }
 ]

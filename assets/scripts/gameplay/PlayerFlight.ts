@@ -11,6 +11,7 @@ import {
   FLIGHT_TELEMETRY_EVENT,
   PLAYER_DEATH_COMPLETE_EVENT,
   PLAYER_FLAP_EVENT,
+  PLAYER_FALL_EVENT,
   PLAYER_RESTART_REQUEST_EVENT,
   type FlightBoundary,
   type FlightTelemetry,
@@ -151,24 +152,38 @@ export class PlayerFlight extends Component {
       + (FLIGHT_CONFIG.startPositionX - HOME_POSITION_X) * easedTransition;
     this.node.setPosition(flightX, boundedY, position.z);
     this.updateVisualTilt(Math.min(deltaTime, FLIGHT_CONFIG.maxDeltaTime));
+    if (nextY <= getFlightBounds().bottom) {
+      this.kill('fall');
+      this.node.emit(PLAYER_FALL_EVENT);
+      return;
+    }
     this.publishTelemetry('Flying');
   }
 
-  public kill(): void {
+  public kill(cause: 'hit' | 'fall' = 'hit'): void {
     if (this.isDead) return;
+    const falling = cause === 'fall';
     this.isDead = true;
+    this.isPaused = false;
     this.restartArmed = false;
-    this.deathSequenceElapsed = 0;
-    this.deathVelocityY = 0;
+    this.deathSequenceElapsed = falling ? BAJIE_HIT_DURATION : 0;
+    this.deathVelocityY = falling ? Math.min(this.velocityY, FALL_ANIMATION_TRIGGER_SPEED) : 0;
     this.deathComplete = false;
-    this.impactFreezeRemaining = IMPACT_FREEZE_DURATION;
-    this.impactAnimationStarted = false;
+    this.impactFreezeRemaining = falling ? 0 : IMPACT_FREEZE_DURATION;
+    this.impactAnimationStarted = falling;
     this.velocityY = 0;
-    this.boundary = 'None';
+    this.boundary = falling ? 'Bottom' : 'None';
+    if (falling) this.animator?.playState('dead', true);
     this.visualRoot?.setRotationFromEuler(0, 0, -20);
     const collider = this.node.getComponent(CircleCollider2D);
     if (collider) collider.enabled = false;
     this.publishTelemetry('Dead');
+  }
+
+  public get hasDied(): boolean { return this.isDead; }
+
+  public setInputGuard(guard: (point: Readonly<{ x: number; y: number }>) => boolean): void {
+    this.flightInput.setInputGuard(guard);
   }
 
   public setPaused(paused: boolean): void {
@@ -200,6 +215,7 @@ export class PlayerFlight extends Component {
       FLIGHT_CONFIG.startPositionY,
       0,
     );
+    if (this.visualRoot) this.visualRoot.active = true;
     this.visualRoot?.setRotationFromEuler(0, 0, 0);
     this.animator?.playState('idle', true);
     const collider = this.node.getComponent(CircleCollider2D);
@@ -232,6 +248,9 @@ export class PlayerFlight extends Component {
 
     if (this.node.position.y <= DEATH_EXIT_Y || this.deathSequenceElapsed >= DEATH_MAX_DURATION) {
       this.deathComplete = true;
+      // Tall screens can still show a sprite at DEATH_EXIT_Y. End its display
+      // before opening the result panel, while keeping input on the player node.
+      if (this.visualRoot) this.visualRoot.active = false;
       this.node.emit(PLAYER_DEATH_COMPLETE_EVENT);
     }
   }
@@ -245,8 +264,8 @@ export class PlayerFlight extends Component {
     }
     if (nextY <= bounds.bottom) {
       this.boundary = 'Bottom';
-      if (this.velocityY < 0) this.velocityY = 0;
-      return bounds.bottom;
+      // Never park the player on an invisible floor. update() starts fall death.
+      return nextY;
     }
 
     this.boundary = 'None';

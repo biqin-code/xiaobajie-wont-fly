@@ -18,7 +18,9 @@ import {
   profiler,
   UITransform,
   VerticalTextAlignment,
+  view,
 } from 'cc';
+import { DEV } from 'cc/env';
 import {
   adjustFlightParameter,
   FLIGHT_CONFIG,
@@ -28,6 +30,8 @@ import {
 import {
   FLIGHT_TELEMETRY_EVENT,
   PLAYER_DEATH_COMPLETE_EVENT,
+  PLAYER_FLAP_EVENT,
+  PLAYER_FALL_EVENT,
   PLAYER_RESTART_REQUEST_EVENT,
   type FlightTelemetry,
 } from '../gameplay/FlightTelemetry';
@@ -41,10 +45,15 @@ import { ParallaxBackground } from '../gameplay/ParallaxBackground';
 import { GameEffects } from '../gameplay/GameEffects';
 import { GameAudio } from '../audio/GameAudio';
 import { FormalGameUI } from './FormalGameUI';
+import { loadSavedGame, saveGame, type SavedGame } from '../systems/GameStorage';
 
 const { ccclass, property } = _decorator;
 const DESIGN_WIDTH = 750;
 const DESIGN_HEIGHT = 1334;
+
+function getViewportHeight(): number {
+  return Math.max(DESIGN_HEIGHT, view.getVisibleSize().height);
+}
 
 @ccclass('PrototypePanel')
 export class PrototypePanel extends Component {
@@ -70,8 +79,9 @@ export class PrototypePanel extends Component {
   private lastFlightStatus: FlightTelemetry['status'] = 'Ready';
   private formalUI: FormalGameUI | null = null;
   private effects: GameEffects | null = null;
-  private gameAudio: GameAudio | null = null;
   private parallaxBackground: ParallaxBackground | null = null;
+  private gameAudio: GameAudio | null = null;
+  private readonly savedGame: SavedGame = loadSavedGame();
 
   protected override onLoad(): void {
     if (!this.backgroundRoot || !this.uiRoot || !this.playerRoot) {
@@ -85,13 +95,15 @@ export class PrototypePanel extends Component {
     this.installGameplayViewportMask();
     this.createBackground(this.backgroundRoot);
     this.formalUI = this.uiRoot.getComponent(FormalGameUI) ?? this.uiRoot.addComponent(FormalGameUI);
-    this.formalUI.initialize(() => this.togglePause());
+    this.formalUI.initialize(() => this.togglePause(), () => this.toggleMusic(), () => this.toggleSfx());
+    this.gameAudio = this.getComponent(GameAudio) ?? this.addComponent(GameAudio);
+    this.gameAudio?.setSoundSettings(this.savedGame.musicEnabled, this.savedGame.sfxEnabled);
+    this.formalUI.setSoundSettings(this.savedGame.musicEnabled, this.savedGame.sfxEnabled);
+    this.formalUI.setBestScore(this.savedGame.bestScore);
     const effectRoot = this.playerRoot.parent?.getChildByName('EffectRoot');
     if (effectRoot) this.effects = effectRoot.getComponent(GameEffects) ?? effectRoot.addComponent(GameEffects);
-    const audioNode = new Node('GameAudio');
-    this.node.addChild(audioNode);
-    this.gameAudio = audioNode.addComponent(GameAudio);
     this.createFixedObstacleCourse();
+    this.playerFlight?.setInputGuard((point) => !this.formalUI?.blocksGameplayInput(point));
   }
 
   protected override onEnable(): void {
@@ -100,7 +112,9 @@ export class PrototypePanel extends Component {
     this.obstacleCourse?.node.on(COURSE_PLAYER_HIT_EVENT, this.onPlayerHit, this);
     this.playerRoot?.on(PLAYER_RESTART_REQUEST_EVENT, this.onRestartRequested, this);
     this.playerRoot?.on(PLAYER_DEATH_COMPLETE_EVENT, this.onDeathComplete, this);
-    input.on(Input.EventType.KEY_DOWN, this.onKeyDown, this);
+    this.playerRoot?.on(PLAYER_FLAP_EVENT, this.onPlayerFlap, this);
+    this.playerRoot?.on(PLAYER_FALL_EVENT, this.onPlayerFall, this);
+    if (DEV) input.on(Input.EventType.KEY_DOWN, this.onKeyDown, this);
     input.on(Input.EventType.TOUCH_START, this.onResumeTouch, this);
     input.on(Input.EventType.MOUSE_DOWN, this.onResumeMouse, this);
     game.on(Game.EVENT_HIDE, this.onEnterBackground, this);
@@ -116,6 +130,8 @@ export class PrototypePanel extends Component {
     this.obstacleCourse?.node.off(COURSE_PLAYER_HIT_EVENT, this.onPlayerHit, this);
     this.playerRoot?.off(PLAYER_RESTART_REQUEST_EVENT, this.onRestartRequested, this);
     this.playerRoot?.off(PLAYER_DEATH_COMPLETE_EVENT, this.onDeathComplete, this);
+    this.playerRoot?.off(PLAYER_FLAP_EVENT, this.onPlayerFlap, this);
+    this.playerRoot?.off(PLAYER_FALL_EVENT, this.onPlayerFall, this);
     input.off(Input.EventType.KEY_DOWN, this.onKeyDown, this);
     input.off(Input.EventType.TOUCH_START, this.onResumeTouch, this);
     input.off(Input.EventType.MOUSE_DOWN, this.onResumeMouse, this);
@@ -125,14 +141,14 @@ export class PrototypePanel extends Component {
 
   private prepareRoot(root: Node): void {
     const transform = root.getComponent(UITransform) ?? root.addComponent(UITransform);
-    transform.setContentSize(DESIGN_WIDTH, DESIGN_HEIGHT);
+    transform.setContentSize(DESIGN_WIDTH, getViewportHeight());
   }
 
   private installGameplayViewportMask(): void {
     const viewport = this.playerRoot?.parent;
     if (!viewport) return;
     const transform = viewport.getComponent(UITransform) ?? viewport.addComponent(UITransform);
-    transform.setContentSize(DESIGN_WIDTH, DESIGN_HEIGHT);
+    transform.setContentSize(DESIGN_WIDTH, getViewportHeight());
     const mask = viewport.getComponent(Mask) ?? viewport.addComponent(Mask);
     mask.type = Mask.Type.GRAPHICS_RECT;
     mask.inverted = false;
@@ -142,7 +158,7 @@ export class PrototypePanel extends Component {
     if (!this.backgroundRoot) return;
     const transform = this.backgroundRoot.getComponent(UITransform)
       ?? this.backgroundRoot.addComponent(UITransform);
-    transform.setContentSize(DESIGN_WIDTH, DESIGN_HEIGHT);
+    transform.setContentSize(DESIGN_WIDTH, getViewportHeight());
     const mask = this.backgroundRoot.getComponent(Mask) ?? this.backgroundRoot.addComponent(Mask);
     mask.type = Mask.Type.GRAPHICS_RECT;
     mask.inverted = false;
@@ -151,7 +167,7 @@ export class PrototypePanel extends Component {
   private createBackground(parent: Node): void {
     const background = new Node('TiangongParallaxBackground');
     background.layer = parent.layer;
-    background.addComponent(UITransform).setContentSize(DESIGN_WIDTH, DESIGN_HEIGHT);
+    background.addComponent(UITransform).setContentSize(DESIGN_WIDTH, getViewportHeight());
     parent.addChild(background);
 
     this.parallaxBackground = background.addComponent(ParallaxBackground);
@@ -272,6 +288,7 @@ export class PrototypePanel extends Component {
   }
 
   private onKeyDown(event: EventKeyboard): void {
+    if (!DEV) return;
     switch (event.keyCode) {
       case KeyCode.KEY_Q:
         adjustFlightParameter('gravity', 100);
@@ -302,8 +319,8 @@ export class PrototypePanel extends Component {
       this.courseStarted = true;
       this.obstacleCourse?.startCourse();
       this.parallaxBackground?.setPlaying(true);
-      this.gameAudio?.startMusic();
       this.formalUI?.showPlaying();
+      this.gameAudio?.playBgm();
     }
     this.effects?.setWind(telemetry.status === 'Flying' && telemetry.velocityY > 0, this.playerRoot?.position);
     if (!this.telemetryLabel) return;
@@ -325,16 +342,27 @@ export class PrototypePanel extends Component {
   private onCourseScore(score: number): void {
     if (this.scoreLabel) this.scoreLabel.string = `当前得分\n${score}`;
     this.formalUI?.setScore(score);
-    this.gameAudio?.playScore();
-    if (this.playerRoot) this.effects?.playScore(this.playerRoot.position);
+    if (score > this.savedGame.bestScore) {
+      this.savedGame.bestScore = score;
+      saveGame(this.savedGame);
+      this.formalUI?.setBestScore(score);
+    }
+    if (score > 0) {
+      if (this.playerRoot) this.effects?.playScore(this.playerRoot.position);
+      this.gameAudio?.playScore();
+    }
+  }
+
+  private onPlayerFlap(): void {
+    this.gameAudio?.playFlap();
   }
 
   private onPlayerHit(): void {
     this.obstacleCourse?.stopCourse();
     this.parallaxBackground?.stopMotion();
     this.playerFlight?.kill();
-    this.gameAudio?.playImpact();
-    this.gameAudio?.pauseMusic();
+    this.gameAudio?.stopBgm();
+    this.gameAudio?.playHit();
     if (this.playerRoot) this.effects?.playHit(this.playerRoot.position);
     this.effects?.setWind(false);
     if (this.instructionLabel) {
@@ -343,14 +371,24 @@ export class PrototypePanel extends Component {
     }
   }
 
+  private onPlayerFall(): void {
+    this.obstacleCourse?.stopCourse();
+    this.parallaxBackground?.stopMotion();
+    this.gameAudio?.stopBgm();
+    this.gameAudio?.stopEffects();
+    this.effects?.setWind(false);
+    if (this.instructionLabel) this.instructionLabel.string = '坠落了！点击屏幕重新开始';
+  }
+
   private onRestartRequested(): void {
+    this.gameAudio?.resetForNewRun();
+    this.gameAudio?.playUiClick();
     this.isPaused = false;
     this.courseStarted = false;
     this.obstacleCourse?.resetCourse();
     this.parallaxBackground?.resetMotion();
     this.playerFlight?.resetFlight();
     this.formalUI?.showReady();
-    this.gameAudio?.stopMusic();
     if (this.instructionLabel) {
       this.instructionLabel.string = '连续点击起飞 · 停止点击降落';
       this.instructionLabel.color = new Color(35, 60, 83, 255);
@@ -359,17 +397,20 @@ export class PrototypePanel extends Component {
 
   private onDeathComplete(): void {
     this.formalUI?.showGameOver(this.obstacleCourse?.currentScore ?? 0);
+    this.gameAudio?.playGameOver();
   }
 
   private onEnterBackground(): void {
     this.pauseGame();
   }
 
-  private onResumeTouch(_event: EventTouch): void {
+  private onResumeTouch(event: EventTouch): void {
+    if (this.formalUI?.blocksGameplayInput(event.getUILocation())) return;
     this.resumeGame();
   }
 
   private onResumeMouse(event: EventMouse): void {
+    if (this.formalUI?.blocksGameplayInput(event.getUILocation())) return;
     if (event.getButton() === EventMouse.BUTTON_LEFT) this.resumeGame();
   }
 
@@ -379,16 +420,19 @@ export class PrototypePanel extends Component {
     } else {
       this.pauseGame();
     }
+    this.gameAudio?.playUiClick();
   }
 
   private pauseGame(): void {
-    if (this.isPaused || this.lastFlightStatus !== 'Flying') return;
+    if (this.isPaused || !this.courseStarted || this.playerFlight?.hasDied) return;
     this.isPaused = true;
+    this.lastFlightStatus = 'Paused';
     this.obstacleCourse?.stopCourse();
     this.parallaxBackground?.setPaused(true);
     this.playerFlight?.setPaused(true);
     this.effects?.setWind(false);
-    this.gameAudio?.pauseMusic();
+    this.gameAudio?.pauseBgm();
+    this.gameAudio?.stopEffects();
     this.formalUI?.showPaused();
     if (this.instructionLabel) {
       this.instructionLabel.string = '已暂停 · 点击屏幕继续';
@@ -398,13 +442,32 @@ export class PrototypePanel extends Component {
   private resumeGame(): void {
     if (!this.isPaused) return;
     this.isPaused = false;
+    this.lastFlightStatus = 'Flying';
     this.playerFlight?.setPaused(false);
     this.formalUI?.hidePaused();
     if (this.courseStarted) this.obstacleCourse?.startCourse();
     this.parallaxBackground?.setPaused(false);
-    this.gameAudio?.resumeMusic();
+    this.gameAudio?.resumeBgm();
     if (this.instructionLabel) {
       this.instructionLabel.string = '连续点击起飞 · 停止点击降落';
     }
+  }
+
+  private toggleMusic(): void {
+    this.savedGame.musicEnabled = !this.savedGame.musicEnabled;
+    this.applySoundSettings();
+    this.gameAudio?.playUiClick();
+  }
+
+  private toggleSfx(): void {
+    this.savedGame.sfxEnabled = !this.savedGame.sfxEnabled;
+    this.applySoundSettings();
+    this.gameAudio?.playUiClick();
+  }
+
+  private applySoundSettings(): void {
+    saveGame(this.savedGame);
+    this.gameAudio?.setSoundSettings(this.savedGame.musicEnabled, this.savedGame.sfxEnabled);
+    this.formalUI?.setSoundSettings(this.savedGame.musicEnabled, this.savedGame.sfxEnabled);
   }
 }

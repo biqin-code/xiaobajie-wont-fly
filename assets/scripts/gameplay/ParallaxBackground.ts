@@ -1,4 +1,4 @@
-import { _decorator, Color, Component, Node, resources, Sprite, SpriteFrame, UITransform } from 'cc';
+import { _decorator, Color, Component, Node, resources, Sprite, SpriteFrame, UITransform, view } from 'cc';
 
 const { ccclass } = _decorator;
 const WIDTH = 750;
@@ -17,8 +17,8 @@ const LAYERS = Object.freeze([
   {
     name: 'FarTiangong',
     path: 'backgrounds/v4/bg_far_tiangong_v4/spriteFrame',
-    driftX: 62,
-    speed: 0.16,
+    driftX: 48,
+    speed: 0.11,
     driftY: 8,
     frequency: 0.20,
     phase: 0.4,
@@ -28,8 +28,8 @@ const LAYERS = Object.freeze([
   {
     name: 'MidClouds',
     path: 'backgrounds/v4/bg_mid_clouds_v4/spriteFrame',
-    driftX: 96,
-    speed: 0.24,
+    driftX: 92,
+    speed: 0.18,
     driftY: 14,
     frequency: 0.31,
     phase: 1.5,
@@ -39,8 +39,8 @@ const LAYERS = Object.freeze([
   {
     name: 'NearClouds',
     path: 'backgrounds/v4/bg_near_clouds_v4/spriteFrame',
-    driftX: 132,
-    speed: 0.32,
+    driftX: 142,
+    speed: 0.27,
     driftY: 20,
     frequency: 0.43,
     phase: 2.7,
@@ -56,20 +56,28 @@ export class ParallaxBackground extends Component {
   private elapsed = 0;
   private motionElapsed = 0;
   private speedScale = 0.28;
+  private skyBaseScale = 1.05;
 
   protected override onLoad(): void {
+    const viewportHeight = Math.max(HEIGHT, view.getVisibleSize().height);
     const transform = this.node.getComponent(UITransform) ?? this.node.addComponent(UITransform);
-    transform.setContentSize(WIDTH, HEIGHT);
+    transform.setContentSize(WIDTH, viewportHeight);
+
+    // Cover tall phone screens without stretching the artwork. The excess width
+    // is cropped by the parent mask, just like a CSS background-size: cover.
+    const coverScale = Math.max(1, viewportHeight / HEIGHT);
+    this.skyBaseScale = 1.05 * coverScale;
 
     this.sky = this.createSpriteNode(
       'SkyBase',
       'backgrounds/v4/bg_sky_v4/spriteFrame',
       255,
-      1.05,
+      this.skyBaseScale,
     );
 
     for (const config of LAYERS) {
-      const node = this.createSpriteNode(config.name, config.path, config.opacity, config.scale);
+      const scale = config.scale * coverScale;
+      const node = this.createSpriteNode(config.name, config.path, config.opacity, scale);
       this.floatingLayers.push({
         node,
         driftX: config.driftX,
@@ -87,7 +95,7 @@ export class ParallaxBackground extends Component {
     this.motionElapsed += safeDelta * this.speedScale;
 
     if (this.sky) {
-      const breath = 1.05 + Math.sin(this.elapsed * 0.18) * 0.004;
+      const breath = this.skyBaseScale + Math.sin(this.elapsed * 0.18) * 0.004;
       this.sky.setScale(breath, breath, 1);
       this.sky.setPosition(0, Math.sin(this.elapsed * 0.13) * 4, 0);
     }
@@ -95,8 +103,10 @@ export class ParallaxBackground extends Component {
     for (const layer of this.floatingLayers) {
       const wave = this.motionElapsed * layer.frequency + layer.phase;
       const offsetY = Math.sin(wave * 0.73 + 0.9) * layer.driftY;
-      const horizontalWave = this.motionElapsed * layer.speed + layer.phase;
-      layer.node.setPosition(Math.sin(horizontalWave) * layer.driftX, offsetY, 0);
+      // These illustrations are not tileable. Keep one continuous layer over SkyBase
+      // and use a long, gentle drift so no image boundary can ever appear on screen.
+      const offsetX = Math.sin(this.motionElapsed * layer.speed + layer.phase) * layer.driftX;
+      layer.node.setPosition(offsetX, offsetY, 0);
     }
   }
 

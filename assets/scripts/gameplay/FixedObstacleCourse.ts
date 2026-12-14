@@ -38,11 +38,8 @@ interface ChannelGroup {
   readonly top: ObstacleVisual;
   readonly bottom: ObstacleVisual;
   readonly gate: Node;
-  readonly gateGraphics: Graphics;
   readonly gateCollider: BoxCollider2D;
   readonly dynamic: DynamicObstacle;
-  readonly movementGuide: Node;
-  readonly movementGuideGraphics: Graphics;
   channel: GeneratedChannel;
   scored: boolean;
   baseTopY: number;
@@ -223,7 +220,6 @@ export class FixedObstacleCourse extends Component {
     gate.layer = node.layer;
     gate.addComponent(UITransform);
     node.addChild(gate);
-    const gateGraphics = gate.addComponent(Graphics);
     const gateCollider = gate.addComponent(BoxCollider2D);
     gateCollider.sensor = true;
 
@@ -241,22 +237,13 @@ export class FixedObstacleCourse extends Component {
       }
     }, this);
 
-    const movementGuide = new Node('MovementWarningGuide');
-    movementGuide.layer = node.layer;
-    movementGuide.addComponent(UITransform);
-    node.addChild(movementGuide);
-    const movementGuideGraphics = movementGuide.addComponent(Graphics);
-
     return {
       node,
       top,
       bottom,
       gate,
-      gateGraphics,
       gateCollider,
       dynamic,
-      movementGuide,
-      movementGuideGraphics,
       channel: this.generator.generate(0),
       scored: false,
       baseTopY: 0,
@@ -317,7 +304,6 @@ export class FixedObstacleCourse extends Component {
     group.baseTopY = group.top.root.position.y;
     group.baseBottomY = group.bottom.root.position.y;
     group.baseGateY = group.gate.position.y;
-    this.configureMovementGuide(group);
     group.dynamic.configure(channel);
     this.applySprite(group.bottom.sprite, channel.groundKind, channel.size, false);
     this.applySprite(group.top.sprite, 'storm_cloud', channel.size, true);
@@ -357,7 +343,6 @@ export class FixedObstacleCourse extends Component {
       bottomOffsetY -= correction;
     }
     group.effectiveGap = channel.gapHeight + topOffsetY - bottomOffsetY;
-    group.movementGuide.active = group.motionStarted && !warningComplete;
     this.applyIndependentOffsets(group, topOffsetY, bottomOffsetY);
   }
 
@@ -372,40 +357,6 @@ export class FixedObstacleCourse extends Component {
     group.bottom.root.setPosition(0, group.baseBottomY + bottomOffsetY, 0);
     const centerOffset = (topOffsetY + bottomOffsetY) / 2;
     group.gate.setPosition(0, group.baseGateY + centerOffset, 0);
-    group.movementGuide.setPosition(
-      group.channel.obstacleWidth / 2 + 34,
-      group.channel.gapCenterY + centerOffset,
-      0,
-    );
-  }
-
-  private configureMovementGuide(group: ChannelGroup): void {
-    const amplitude = Math.max(
-      group.channel.topAmplitude,
-      group.channel.bottomAmplitude,
-    );
-    group.movementGuide.active = false;
-    group.movementGuide.getComponent(UITransform)?.setContentSize(52, amplitude * 2 + 44);
-    const graphics = group.movementGuideGraphics;
-    graphics.clear();
-    graphics.lineWidth = 4;
-    graphics.strokeColor = new Color(255, 230, 105, 230);
-    graphics.fillColor = new Color(255, 230, 105, 230);
-    graphics.moveTo(-12, -group.channel.topAmplitude);
-    graphics.lineTo(-12, group.channel.topAmplitude);
-    graphics.moveTo(12, -group.channel.bottomAmplitude);
-    graphics.lineTo(12, group.channel.bottomAmplitude);
-    graphics.stroke();
-    graphics.moveTo(-12, group.channel.topAmplitude + 12);
-    graphics.lineTo(-21, group.channel.topAmplitude);
-    graphics.lineTo(-3, group.channel.topAmplitude);
-    graphics.close();
-    graphics.fill();
-    graphics.moveTo(12, -group.channel.bottomAmplitude - 12);
-    graphics.lineTo(3, -group.channel.bottomAmplitude);
-    graphics.lineTo(21, -group.channel.bottomAmplitude);
-    graphics.close();
-    graphics.fill();
   }
 
   private updateObstacle(
@@ -447,12 +398,6 @@ export class FixedObstacleCourse extends Component {
       channel.gapHeight,
     );
     group.gateCollider.size.set(OBSTACLE_COURSE_CONFIG.scoreGateWidth, channel.gapHeight);
-    group.gateGraphics.clear();
-    group.gateGraphics.lineWidth = 2;
-    group.gateGraphics.strokeColor = new Color(255, 226, 104, 90);
-    group.gateGraphics.moveTo(0, -channel.gapHeight / 2);
-    group.gateGraphics.lineTo(0, channel.gapHeight / 2);
-    group.gateGraphics.stroke();
   }
 
   private preloadObstacleArt(): void {

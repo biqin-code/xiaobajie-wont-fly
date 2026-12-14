@@ -1130,7 +1130,7 @@
     "playerRoot": {
       "__id__": 23
     },
-    "showProfiler": true,
+    "showProfiler": false,
     "_id": "M121PrototypePanel01"
   }
 ]
